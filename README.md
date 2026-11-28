@@ -1,6 +1,6 @@
 # EMA9 / VWAP options agent (paper trading)
 
-Runs in the cloud on GitHub Actions every ~5 minutes during US market hours. It needs no Mac and no broker. **It never places real orders.** Every trade is simulated using live (~15-min delayed) Yahoo option quotes.
+Runs in the cloud on GitHub Actions and checks every minute during US market hours (5-minute bars). It needs no Mac and no broker. **It never places real orders.** Every trade is simulated using Alpaca's free real-time data (IEX stock prices + indicative option quotes). Without Alpaca keys it falls back to delayed Yahoo data.
 
 ## What it does
 | | |
@@ -21,11 +21,12 @@ All settings are at the top of `agent.py`.
 1. **Create a private GitHub repo** and upload these files (keep the `.github/workflows` folder).
 2. **WhatsApp alerts (free, via CallMeBot):** follow the WhatsApp steps on callmebot.com. You add their bot number to your contacts, send it *"I allow callmebot to send me messages"*, and it replies with your API key.
 3. **Repo → Settings → Secrets and variables → Actions → New secret:**
-   `WHATSAPP_PHONE` (your number with country code, e.g. +9725…) and `CALLMEBOT_APIKEY`.
+   `WHATSAPP_PHONE` (your number with country code) and `CALLMEBOT_APIKEY`, plus `ALPACA_KEY` and `ALPACA_SECRET` (paper-account API keys from alpaca.markets).
 4. **Repo → Actions →** enable workflows, run **test-alert**, and check the 👋 message arrives on WhatsApp.
 5. Done. From Monday it runs by itself. The trade log is in `state/trades.csv` and open positions are in `state/positions.json`.
 
 ## Known limits
-- GitHub's scheduler can start runs a few minutes late at busy times, so entries may lag the cross by one bar.
-- Yahoo's free data is delayed and occasionally rate-limits cloud servers. If runs start failing, swap the `YahooData` class for a paid feed such as Polygon or Alpaca. Nothing else changes.
+- One run per hour, each checking every minute. GitHub can start a run a few minutes late, so occasionally there is a short gap at the top of the hour.
+- IEX volume is a slice of total market volume, so VWAP is a close approximation of full-market VWAP.
+- Indicative option quotes are derived from, not identical to, the official OPRA quotes. Alpaca's Algo Trader Plus ($99/month) gives full OPRA + all-exchange stock data with no code changes.
 - Paper fills ignore partial fills and fast markets, so real results would be somewhat worse.

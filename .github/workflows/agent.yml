@@ -2,9 +2,9 @@ name: options-agent
 
 on:
   schedule:
-    # every 5 min, Mon-Fri, 13:00-21:59 UTC (covers 09:30-16:00 New York in summer and winter;
-    # the script itself checks New York time and does nothing outside market hours)
-    - cron: "*/5 13-21 * * 1-5"
+    # one run per hour, Mon-Fri, 13:25-20:25 UTC. Each run checks every minute for ~62 min,
+    # covering 09:30-16:00 New York in both summer and winter time.
+    - cron: "25 13-20 * * 1-5"
   workflow_dispatch: {}      # lets you trigger a run manually from the GitHub app
 
 concurrency:
@@ -17,7 +17,7 @@ permissions:
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -31,8 +31,11 @@ jobs:
           CALLMEBOT_APIKEY: ${{ secrets.CALLMEBOT_APIKEY }}
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        run: python agent.py
+          ALPACA_KEY: ${{ secrets.ALPACA_KEY }}
+          ALPACA_SECRET: ${{ secrets.ALPACA_SECRET }}
+        run: python agent.py --loop
       - name: Save state
+        if: always()
         run: |
           git config user.name "options-agent"
           git config user.email "options-agent@users.noreply.github.com"

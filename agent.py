@@ -2,7 +2,7 @@
 """
 EMA9 / VWAP options agent  (PAPER TRADING ONLY - no broker connection)
 =====================================================================
-Runs every ~5 minutes in the cloud (GitHub Actions) during US market hours.
+Runs in the cloud (GitHub Actions), checking every minute during US market hours.\nData: Alpaca free real-time feed if ALPACA_KEY/ALPACA_SECRET are set, else Yahoo (delayed).
 
 Signal (per ticker, on completed 5-minute bars, regular session only):
   EMA9 crosses ABOVE session VWAP  ->  BUY CALLS
@@ -157,6 +157,113 @@ class YahooData:
         return float(r.bid or 0), float(r.ask or 0)
 
 
+class AlpacaData:
+    """Alpaca free plan: real-time IEX stock bars + real-time 'indicative' option quotes.
+    Needs ALPACA_KEY / ALPACA_SECRET (paper-account keys are fine)."""
+    DATA = "https://data.alpaca.markets"
+    TRADE = "https://paper-api.alpaca.markets"
+
+    def __init__(self, key, secret):
+        import requests
+        self.s = requests.Session()
+        self.s.headers.update({"APCA-API-KEY-ID": key, "APCA-API-SECRET-KEY": secret})
+        self._contracts = {}   # cache: ticker -> (fetched_date, DataFrame)
+
+    def _get(self, url, params=None):
+        for i in range(3):
+            try:
+                r = self.s.get(url, params=params, timeout=15)
+                if r.status_code == 429:
+                    time.sleep(2 * (i + 1))
+                    continue
+                r.raise_for_status()
+                return r.json()
+            except Exception as e:
+                if i == 2:
+                    raise
+                log(f"alpaca retry: {e}")
+                time.sleep(2 * (i + 1))
+
+    def _paged(self, url, params, key, empty=None):
+        out, token = [], None
+        while True:
+            p = dict(params)
+            if token:
+                p["page_token"] = token
+            j = self._get(url, p)
+            chunk = j.get(key)
+            out.append(chunk if chunk is not None else (empty if empty is not None else []))
+            token = j.get("next_page_token")
+            if not token:
+                return out
+
+    def bars(self, ticker):
+        start = (datetime.now(NY) - timedelta(days=5)).astimezone(ZoneInfo("UTC")).strftime("%Y-%m-%dT%H:%M:%SZ")
+        pages = self._paged(f"{self.DATA}/v2/stocks/{ticker}/bars",
+                            {"timeframe": f"{BAR_MIN}Min", "start": start, "feed": "iex",
+                             "adjustment": "raw", "limit": 10000}, "bars")
+        rows = [b for page in pages for b in page]
+        df = pd.DataFrame(rows).rename(columns={"t": "time", "o": "open", "h": "high",
+                                                "l": "low", "c": "close", "v": "volume"})
+        df.index = pd.to_datetime(df.pop("time"), utc=True).dt.tz_convert(NY)
+        return df[["open", "high", "low", "close", "volume"]]
+
+    def _contract_table(self, ticker):
+        today = datetime.now(NY).date()
+        cached = self._contracts.get(ticker)
+        if cached and cached[0] == today:
+            return cached[1]
+        pages = self._paged(f"{self.TRADE}/v2/options/contracts",
+                            {"underlying_symbols": ticker, "status": "active",
+                             "expiration_date_gte": str(today),
+                             "expiration_date_lte": str(today + timedelta(days=10)),
+                             "limit": 10000}, "option_contracts")
+        df = pd.DataFrame([c for page in pages for c in page])
+        df["strike"] = df.strike_price.astype(float)
+        df["openInterest"] = pd.to_numeric(df.get("open_interest"), errors="coerce").fillna(0)
+        df["right"] = df["type"].str[0].str.upper()
+        self._contracts[ticker] = (today, df)
+        return df
+
+    def expiries(self, ticker):
+        return sorted(self._contract_table(ticker).expiration_date.unique())
+
+    def chain(self, ticker, expiry, right):
+        con = self._contract_table(ticker)
+        con = con[(con.expiration_date == expiry) & (con.right == right)]
+        pages = self._paged(f"{self.DATA}/v1beta1/options/snapshots/{ticker}",
+                            {"feed": "indicative", "type": "call" if right == "C" else "put",
+                             "expiration_date": expiry, "limit": 1000}, "snapshots", empty={})
+        snaps = {k: v for page in pages for k, v in page.items()}
+        rows = []
+        for sym, sn in snaps.items():
+            q = sn.get("latestQuote") or {}
+            g = sn.get("greeks") or {}
+            rows.append({"contractSymbol": sym, "bid": q.get("bp", 0) or 0, "ask": q.get("ap", 0) or 0,
+                         "impliedVolatility": sn.get("impliedVolatility") or 0,
+                         "delta": g.get("delta")})
+        q = pd.DataFrame(rows, columns=["contractSymbol", "bid", "ask", "impliedVolatility", "delta"])
+        df = con[["symbol", "strike", "openInterest"]].rename(columns={"symbol": "contractSymbol"})
+        return df.merge(q, on="contractSymbol", how="inner")
+
+    def quote(self, ticker, expiry, right, symbol):
+        j = self._get(f"{self.DATA}/v1beta1/options/quotes/latest",
+                      {"symbols": symbol, "feed": "indicative"})
+        q = (j.get("quotes") or {}).get(symbol)
+        if not q:
+            return None
+        return float(q.get("bp") or 0), float(q.get("ap") or 0)
+
+
+def make_data():
+    k, s = os.environ.get("ALPACA_KEY"), os.environ.get("ALPACA_SECRET")
+    if k and s:
+        log("data source: Alpaca (real-time IEX + indicative options)")
+        return AlpacaData(k, s)
+    log("data source: Yahoo (delayed) - add ALPACA_KEY/ALPACA_SECRET for real-time")
+    return YahooData()
+
+
 # ─────────────────────────── indicators / signal ───────────────────────────
 def indicators(df):
     t = df.index.time
@@ -205,8 +312,10 @@ def pick_contract(data, ticker, right, spot, now, rules):
     ch = ch[(ch.ask - ch.bid) / mid <= MAX_SPREAD_PCT]
     if ch.empty:
         return None, "no liquid contracts"
-    ch["delta"] = [abs(bs_delta(spot, k, T, iv if iv and iv > 0.01 else 0.4, right))
-                   for k, iv in zip(ch.strike, ch.impliedVolatility)]
+    feed_delta = ch["delta"] if "delta" in ch else pd.Series([None] * len(ch), index=ch.index)
+    ch["delta"] = [abs(float(fd)) if fd is not None and not pd.isna(fd)
+                   else abs(bs_delta(spot, k, T, iv if iv and iv > 0.01 else 0.4, right))
+                   for fd, k, iv in zip(feed_delta, ch.strike, ch.impliedVolatility)]
     ch = ch[(ch.delta > 0.05) & (ch.delta < 0.70)]
     if ch.empty:
         return None, "no contracts in delta range"
@@ -349,4 +458,21 @@ if __name__ == "__main__":
     if "--test-alert" in sys.argv:
         notify("👋 EMA9/VWAP options agent is connected.")
         sys.exit(0)
-    run_cycle(YahooData())
+    data = make_data()
+    if "--loop" in sys.argv:
+        # run a cycle every minute for ~62 minutes (GitHub starts a fresh run each hour)
+        minutes = int(os.environ.get("LOOP_MINUTES", "62"))
+        end = time.time() + minutes * 60
+        while time.time() < end:
+            t0 = time.time()
+            try:
+                run_cycle(data)
+            except Exception as e:
+                log(f"cycle error: {e}")
+            now = datetime.now(NY)
+            if now.weekday() >= 5 or now.time() > dtime(16, 5):
+                log("session over - exiting loop")
+                break
+            time.sleep(max(5, 60 - (time.time() - t0)))
+    else:
+        run_cycle(data)
