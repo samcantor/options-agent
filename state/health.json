@@ -1,0 +1,13 @@
+{
+  "checked": "2026-11-28T13:21:48.334904-05:00",
+  "result": [
+    "\ud83d\udc4b EMA9/VWAP options agent is connected.",
+    "Data: Alpaca",
+    "SPY $728.35 (last bar Fri 13:15), EMA9 above VWAP | 2026-11-30 734C 1.66/1.71 d0.28 | requote OK",
+    "MU $645.16 (last bar Fri 13:55), EMA9 above VWAP | 2026-11-30 660C 10.78/11.56 d0.38 | requote OK",
+    "TSLA $397.76 (last bar Fri 13:45), EMA9 above VWAP | 2026-11-30 402.5C 4.33/4.73 d0.42 | requote OK",
+    "SPCX $132.48 (last bar Fri 13:55), EMA9 above VWAP | 2026-11-30 134C 2.00/2.01 d0.43 | requote OK",
+    "Calendar OK: next session Mon 30 Nov 09:30-16:00 ET",
+    "Christmas Eve: 09:30-13:00 ET"
+  ]
+}
