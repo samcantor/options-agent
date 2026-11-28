@@ -1,0 +1,40 @@
+name: options-agent
+
+on:
+  schedule:
+    # every 5 min, Mon-Fri, 13:00-21:59 UTC (covers 09:30-16:00 New York in summer and winter;
+    # the script itself checks New York time and does nothing outside market hours)
+    - cron: "*/5 13-21 * * 1-5"
+  workflow_dispatch: {}      # lets you trigger a run manually from the GitHub app
+
+concurrency:
+  group: options-agent       # never two runs at once (protects the state files)
+  cancel-in-progress: false
+
+permissions:
+  contents: write            # needed to commit state/ back to the repo
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Run one agent cycle
+        env:
+          WHATSAPP_PHONE: ${{ secrets.WHATSAPP_PHONE }}
+          CALLMEBOT_APIKEY: ${{ secrets.CALLMEBOT_APIKEY }}
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python agent.py
+      - name: Save state
+        run: |
+          git config user.name "options-agent"
+          git config user.email "options-agent@users.noreply.github.com"
+          git add state/
+          git diff --cached --quiet || (git commit -m "agent state $(date -u +%FT%TZ)" && git pull --rebase && git push)

@@ -1,0 +1,31 @@
+# EMA9 / VWAP options agent (paper trading)
+
+Runs in the cloud on GitHub Actions every ~5 minutes during US market hours. It needs no Mac and no broker. **It never places real orders.** Every trade is simulated using live (~15-min delayed) Yahoo option quotes.
+
+## What it does
+| | |
+|---|---|
+| Tickers | SPY, MU, TSLA, SPCX (SpaceX) |
+| Bullish signal | 9 EMA crosses above session VWAP (5-min bars) → **buy calls** |
+| Bearish signal | 9 EMA crosses below VWAP → **buy puts** |
+| Size | $2,500 per trade (contracts = $2,500 ÷ ask × 100, rounded down) |
+| Contract | SPY: same-day expiry, ~0.30 delta. MU/TSLA/SPCX: nearest expiry ≥1 day out, ~0.40 delta. Skips illiquid strikes (spread >15%, OI <50) |
+| Fills | buy at ask, sell at bid |
+| Exits | −30% premium stop · +60% target · opposite cross (flips to the other side) · flat by 15:45 ET |
+| Guards | no entries in first 15 min or after 15:30 ET · max 4 trades per ticker per day · stops opening trades after −$2,500 on the day |
+| Alerts | WhatsApp message on every buy, sell and end-of-day summary |
+
+All settings are at the top of `agent.py`.
+
+## Setup (≈10 minutes, can be done on a phone)
+1. **Create a private GitHub repo** and upload these files (keep the `.github/workflows` folder).
+2. **WhatsApp alerts (free, via CallMeBot):** follow the WhatsApp steps on callmebot.com. You add their bot number to your contacts, send it *"I allow callmebot to send me messages"*, and it replies with your API key.
+3. **Repo → Settings → Secrets and variables → Actions → New secret:**
+   `WHATSAPP_PHONE` (your number with country code, e.g. +9725…) and `CALLMEBOT_APIKEY`.
+4. **Repo → Actions →** enable workflows, run **test-alert**, and check the 👋 message arrives on WhatsApp.
+5. Done. From Monday it runs by itself. The trade log is in `state/trades.csv` and open positions are in `state/positions.json`.
+
+## Known limits
+- GitHub's scheduler can start runs a few minutes late at busy times, so entries may lag the cross by one bar.
+- Yahoo's free data is delayed and occasionally rate-limits cloud servers. If runs start failing, swap the `YahooData` class for a paid feed such as Polygon or Alpaca. Nothing else changes.
+- Paper fills ignore partial fills and fast markets, so real results would be somewhat worse.
