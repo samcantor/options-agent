@@ -1,5 +1,7 @@
 name: test-alert
 on: workflow_dispatch
+permissions:
+  contents: write
 jobs:
   ping:
     runs-on: ubuntu-latest
@@ -16,3 +18,9 @@ jobs:
           ALPACA_KEY: ${{ secrets.ALPACA_KEY }}
           ALPACA_SECRET: ${{ secrets.ALPACA_SECRET }}
         run: python agent.py --test-alert
+      - name: Save state (tests the commit step)
+        run: |
+          git config user.name "options-agent"
+          git config user.email "options-agent@users.noreply.github.com"
+          git add state/
+          git diff --cached --quiet || (git commit -m "health check $(date -u +%FT%TZ)" && git pull --rebase && git push)

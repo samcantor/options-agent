@@ -498,11 +498,25 @@ if __name__ == "__main__":
                     c, err = pick_contract(d, tk, "C", spot, now, rules)
                     opt = (f"{c['expiry']} {c['strike']:g}C {c['bid']:.2f}/{c['ask']:.2f} d{c['delta']}"
                            if c else f"no option ({err})")
+                    if c:  # exercise the live re-quote used for exits
+                        q = d.quote(tk, c["expiry"], "C", c["symbol"])
+                        opt += f" | requote {'OK' if q and q[0] > 0 else 'FAILED'}"
                     lines.append(f"{tk} ${spot:.2f} (last bar {b.index[-1]:%a %H:%M}), EMA9 {side} VWAP | {opt}")
                 except Exception as e:
                     lines.append(f"{tk}: ERROR {e}")
+            if hasattr(d, "session"):
+                nxt = datetime.now(NY).date()
+                for _ in range(7):
+                    nxt += timedelta(days=1)
+                    ss = d.session(nxt)
+                    if ss:
+                        lines.append(f"Calendar OK: next session {nxt:%a %d %b} {ss[0]:%H:%M}-{ss[1]:%H:%M} ET")
+                        break
+                xmas = d.session(date(2026, 12, 24))
+                lines.append(f"Christmas Eve: {xmas[0]:%H:%M}-{xmas[1]:%H:%M} ET" if xmas else "Christmas Eve: closed")
         except Exception as e:
             lines.append(f"data check failed: {e}")
+        save_json(STATE_DIR / "health.json", {"checked": datetime.now(NY).isoformat(), "result": lines})
         notify("\n".join(lines))
         sys.exit(0)
     data = make_data()
