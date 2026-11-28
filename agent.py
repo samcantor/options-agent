@@ -75,8 +75,10 @@ def notify(msg):
         try:
             r = requests.get("https://api.callmebot.com/whatsapp.php",
                              params={"phone": phone, "text": msg, "apikey": key}, timeout=20)
-            if r.status_code != 200:
-                log(f"whatsapp failed: HTTP {r.status_code}")
+            import re as _re
+            body = _re.sub(r"<[^>]+>", " ", r.text)
+            body = " ".join(body.split())[:300]
+            log(f"whatsapp: HTTP {r.status_code} | {body}")
             time.sleep(2)  # CallMeBot rate-limits rapid messages
         except Exception as e:
             log(f"whatsapp failed: {e}")
