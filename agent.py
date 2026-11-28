@@ -456,7 +456,26 @@ def run_cycle(data, now=None):
 
 if __name__ == "__main__":
     if "--test-alert" in sys.argv:
-        notify("👋 EMA9/VWAP options agent is connected.")
+        lines = ["👋 EMA9/VWAP options agent is connected."]
+        try:
+            d = make_data()
+            lines.append(f"Data: {type(d).__name__.replace('Data', '')}")
+            for tk, rules in TICKERS.items():
+                try:
+                    b = indicators(d.bars(tk))
+                    last = b.iloc[-1]
+                    spot = float(last.close)
+                    side = "above" if last.ema9 > last.vwap else "below"
+                    now = datetime.now(NY)
+                    c, err = pick_contract(d, tk, "C", spot, now, rules)
+                    opt = (f"{c['expiry']} {c['strike']:g}C {c['bid']:.2f}/{c['ask']:.2f} d{c['delta']}"
+                           if c else f"no option ({err})")
+                    lines.append(f"{tk} ${spot:.2f} (last bar {b.index[-1]:%a %H:%M}), EMA9 {side} VWAP | {opt}")
+                except Exception as e:
+                    lines.append(f"{tk}: ERROR {e}")
+        except Exception as e:
+            lines.append(f"data check failed: {e}")
+        notify("\n".join(lines))
         sys.exit(0)
     data = make_data()
     if "--loop" in sys.argv:
