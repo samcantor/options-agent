@@ -246,6 +246,13 @@ class AlpacaData:
         df = con[["symbol", "strike", "openInterest"]].rename(columns={"symbol": "contractSymbol"})
         return df.merge(q, on="contractSymbol", how="inner")
 
+    def session(self, day):
+        """(open, close) times for a trading day, or None if the market is shut (holiday)."""
+        j = self._get(f"{self.TRADE}/v2/calendar", {"start": str(day), "end": str(day)})
+        if not j or j[0].get("date") != str(day):
+            return None
+        return dtime.fromisoformat(j[0]["open"]), dtime.fromisoformat(j[0]["close"])
+
     def quote(self, ticker, expiry, right, symbol):
         j = self._get(f"{self.DATA}/v1beta1/options/quotes/latest",
                       {"symbols": symbol, "feed": "indicative"})
@@ -253,6 +260,12 @@ class AlpacaData:
         if not q:
             return None
         return float(q.get("bp") or 0), float(q.get("ap") or 0)
+
+
+def meta_session_over():
+    """True once today's end-of-day summary has gone out (covers half-days)."""
+    day = load_json(META_FILE, {}).get(str(datetime.now(NY).date()), {})
+    return bool(day.get("summary_sent"))
 
 
 def make_data():
@@ -265,9 +278,9 @@ def make_data():
 
 
 # ─────────────────────────── indicators / signal ───────────────────────────
-def indicators(df):
+def indicators(df, close=dtime(16, 0)):
     t = df.index.time
-    df = df[(t >= dtime(9, 30)) & (t < dtime(16, 0))].copy()
+    df = df[(t >= dtime(9, 30)) & (t < close)].copy()
     df["day"] = df.index.date
     tp = (df.high + df.low + df.close) / 3
     df["vwap"] = (tp * df.volume).groupby(df.day).cumsum() / df.volume.groupby(df.day).cumsum().replace(0, np.nan)
@@ -387,7 +400,22 @@ def run_cycle(data, now=None):
     day = meta.setdefault(today, {"trades": {}, "pnl": 0.0})
     t = now.time()
 
-    if now.weekday() >= 5 or t < dtime(9, 30) or t > dtime(16, 5):
+    # today's session (handles holidays and half-days like Black Friday / Christmas Eve)
+    sess = (dtime(9, 30), dtime(16, 0))
+    if hasattr(data, "session"):
+        try:
+            sess = data.session(now.date())
+        except Exception as e:
+            log(f"calendar check failed ({e}) - assuming normal hours")
+    if sess is None:
+        log("market holiday - nothing to do")
+        return
+    close = sess[1]
+    close_dt = datetime.combine(now.date(), close)
+    FLAT_BY = (close_dt - timedelta(minutes=15)).time()
+    LAST_ENTRY = (close_dt - timedelta(minutes=30)).time()
+
+    if now.weekday() >= 5 or t < sess[0] or t > (close_dt + timedelta(minutes=5)).time():
         log("market closed - nothing to do")
         return
 
@@ -412,7 +440,7 @@ def run_cycle(data, now=None):
     if t < FLAT_BY:
         for tk in TICKERS:
             try:
-                df = indicators(data.bars(tk))
+                df = indicators(data.bars(tk), close)
             except Exception as e:
                 log(f"{tk}: data error {e}")
                 continue
@@ -489,7 +517,7 @@ if __name__ == "__main__":
             except Exception as e:
                 log(f"cycle error: {e}")
             now = datetime.now(NY)
-            if now.weekday() >= 5 or now.time() > dtime(16, 5):
+            if now.weekday() >= 5 or now.time() > dtime(16, 5) or meta_session_over():
                 log("session over - exiting loop")
                 break
             time.sleep(max(5, 60 - (time.time() - t0)))
