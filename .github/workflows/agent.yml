@@ -13,6 +13,7 @@ concurrency:
 
 permissions:
   contents: write            # needed to commit state/ back to the repo
+  actions: write             # lets each run start the next one
 
 jobs:
   run:
@@ -41,3 +42,13 @@ jobs:
           git config user.email "options-agent@users.noreply.github.com"
           git add state/
           git diff --cached --quiet || (git commit -m "agent state $(date -u +%FT%TZ)" && git pull --rebase && git push)
+      - name: Start the next run if the market is still open
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ALPACA_KEY: ${{ secrets.ALPACA_KEY }}
+          ALPACA_SECRET: ${{ secrets.ALPACA_SECRET }}
+        run: |
+          if python agent.py --should-continue; then
+            gh workflow run agent.yml --ref main
+          fi

@@ -419,6 +419,12 @@ def run_cycle(data, now=None):
         log("market closed - nothing to do")
         return
 
+    if not day.get("hello_sent"):
+        notify(f"🟢 Options agent is live for {now:%a %d %b}: session {sess[0]:%H:%M}-{close:%H:%M} ET, "
+               f"data {type(data).__name__.replace('Data', '')}, watching {', '.join(TICKERS)}.")
+        day["hello_sent"] = True
+        save_json(META_FILE, meta)
+
     # 1) manage open positions
     for tk in list(positions):
         p = positions[tk]
@@ -520,6 +526,14 @@ if __name__ == "__main__":
         notify("\n".join(lines))
         sys.exit(0)
     data = make_data()
+    if "--should-continue" in sys.argv:
+        # exit 0 if another run should be started (market still open today), else 1
+        now = datetime.now(NY)
+        sess = data.session(now.date()) if hasattr(data, "session") else (dtime(9, 30), dtime(16, 0))
+        ok = (now.weekday() < 5 and sess is not None
+              and now.time() < (datetime.combine(now.date(), sess[1]) - timedelta(minutes=3)).time())
+        log(f"continue: {ok}")
+        sys.exit(0 if ok else 1)
     if "--loop" in sys.argv:
         # run a cycle every minute for ~62 minutes (GitHub starts a fresh run each hour)
         minutes = int(os.environ.get("LOOP_MINUTES", "62"))
