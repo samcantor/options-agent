@@ -42,8 +42,19 @@ TICKERS = {
     "SPCX": {"min_dte": 1, "target_delta": 0.40},   # SpaceX
 }
 DOLLARS_PER_TRADE = 2500
-STOP_PCT = 0.30            # exit if option loses 30% of premium
+STOP_PCT = 0.40            # hard stop: exit if option loses 40% of premium
 TARGET_PCT = 0.60          # exit if option gains 60%
+BREAKEVEN_AT = 0.30        # once up 30%, the stop moves up to the entry price
+
+# Signal rules ("confirmed trend" mode, set 30 Nov 2026 after day 1 whipsaws).
+# Set SIGNAL_MODE = "cross" to go back to the original instant-cross signal.
+SIGNAL_MODE = "confirmed"
+CONFIRM_BARS = 2           # EMA9 must stay on the new side of VWAP for 2 closed 5-min bars
+MIN_GAP_PCT = 0.0005       # ...and be at least 0.05% of price beyond VWAP (no hairline crosses)
+SLOPE_BARS = 3             # EMA9 must be rising (calls) / falling (puts) over the last 3 bars
+VOL_MULT = 1.2             # volume of the confirming bars >= 1.2x the 20-bar average
+COOLDOWN_MIN = 30          # after a stop-out, no new trade on that ticker for 30 minutes
+VWAP_EXIT = True           # exit when a 5-min bar CLOSES back on the wrong side of VWAP
 SKIP_OPEN_MIN = 15         # ignore crosses in the first 15 minutes
 LAST_ENTRY = dtime(15, 30)
 FLAT_BY = dtime(15, 45)
@@ -288,19 +299,47 @@ def indicators(df, close=dtime(16, 0)):
     return df
 
 
-def latest_signal(df, now):
-    """Return (+1 bullish / -1 bearish / 0, bar_time, price) for the newest COMPLETED bar today."""
+def compute_signals(df, mode=None):
+    """Signal per bar: +1 bullish, -1 bearish, 0 none. Uses only data up to that bar."""
+    mode = mode or SIGNAL_MODE
+    e, v, c = df.ema9, df.vwap, df.close
+    first = df.day != df.day.shift(1)
+    if mode == "cross":
+        above = (e > v).astype(int)
+        prev = above.groupby(df.day).shift(1)
+        sig = pd.Series(0, index=df.index)
+        sig[(above == 1) & (prev == 0)] = 1
+        sig[(above == 0) & (prev == 1)] = -1
+        return sig
+    bull = (e > v * (1 + MIN_GAP_PCT)) & (c > v)
+    bear = (e < v * (1 - MIN_GAP_PCT)) & (c < v)
+    n = CONFIRM_BARS
+    g = df.day
+    held_bull = bull.astype(int).groupby(g).transform(lambda x: x.rolling(n).sum()) == n
+    held_bear = bear.astype(int).groupby(g).transform(lambda x: x.rolling(n).sum()) == n
+    before_bull = bull.groupby(g).shift(n).fillna(False).astype(bool)   # fresh: wasn't bullish just before
+    before_bear = bear.groupby(g).shift(n).fillna(False).astype(bool)
+    slope = e - e.groupby(g).shift(SLOPE_BARS - 1)
+    vavg = df.volume.rolling(20, min_periods=5).mean().shift(n)
+    vconf = df.volume.groupby(g).transform(lambda x: x.rolling(n).mean()) >= VOL_MULT * vavg
+    sig = pd.Series(0, index=df.index)
+    sig[held_bull & ~before_bull & (slope > 0) & vconf] = 1
+    sig[held_bear & ~before_bear & (slope < 0) & vconf] = -1
+    return sig
+
+
+def completed_today(df, now):
     df = df[df.index + pd.Timedelta(minutes=BAR_MIN) <= now]      # drop the bar still forming
-    today = df[df.day == now.date()]
-    if len(today) < 2:
+    return df[df.day == now.date()]
+
+
+def latest_signal(df, now):
+    """Return (+1 / -1 / 0, bar_time, price) for the newest COMPLETED bar today."""
+    df = df[df.index + pd.Timedelta(minutes=BAR_MIN) <= now]
+    if len(df[df.day == now.date()]) < 2:
         return 0, None, None
-    prev, last = today.iloc[-2], today.iloc[-1]
-    sig = 0
-    if prev.ema9 <= prev.vwap and last.ema9 > last.vwap:
-        sig = 1
-    elif prev.ema9 >= prev.vwap and last.ema9 < last.vwap:
-        sig = -1
-    return sig, today.index[-1], float(last.close)
+    sig = compute_signals(df)
+    return int(sig.iloc[-1]), df.index[-1], float(df.close.iloc[-1])
 
 
 # ─────────────────────────── option selection ───────────────────────────
@@ -360,6 +399,9 @@ def open_position(data, ticker, direction, spot, now, positions, meta):
 def close_position(ticker, bid, reason, now, positions, meta):
     p = positions.pop(ticker)
     pnl = (bid - p["entry"]) * 100 * p["qty"]
+    if reason in ("STOP", "VWAP_LOST") and pnl < 0:
+        d = meta.setdefault(str(now.date()), {"trades": {}, "pnl": 0.0})
+        d.setdefault("cooldown", {})[ticker] = (now + timedelta(minutes=COOLDOWN_MIN)).isoformat()
     ret = (bid / p["entry"] - 1) * 100
     meta.setdefault(str(now.date()), {"trades": {}, "pnl": 0.0})["pnl"] += pnl
     append_trade({"date": now.date(), "ticker": ticker, "contract": p["symbol"],
@@ -435,7 +477,12 @@ def run_cycle(data, now=None):
                 close_position(tk, 0.0 if q is None else q[0], "EOD_NO_BID", now, positions, meta)
             continue
         bid = q[0]
-        if bid <= p["entry"] * (1 - STOP_PCT):
+        if bid >= p["entry"] * (1 + BREAKEVEN_AT) and not p.get("breakeven"):
+            p["breakeven"] = True
+            log(f"{tk}: up {BREAKEVEN_AT:.0%}, stop moved to entry")
+        if p.get("breakeven") and bid <= p["entry"]:
+            close_position(tk, bid, "BREAKEVEN", now, positions, meta)
+        elif bid <= p["entry"] * (1 - STOP_PCT):
             close_position(tk, bid, "STOP", now, positions, meta)
         elif bid >= p["entry"] * (1 + TARGET_PCT):
             close_position(tk, bid, "TARGET", now, positions, meta)
@@ -455,9 +502,16 @@ def run_cycle(data, now=None):
             if bar_t is None or meta.get(seen_key) == str(bar_t):
                 continue
             meta[seen_key] = str(bar_t)
+            # structure exit: a closed bar back on the wrong side of VWAP
+            if VWAP_EXIT and tk in positions:
+                last = completed_today(df, now).iloc[-1]
+                is_call = positions[tk]["right"] == "C"
+                if (is_call and last.close < last.vwap) or (not is_call and last.close > last.vwap):
+                    q = data.quote(tk, positions[tk]["expiry"], positions[tk]["right"], positions[tk]["symbol"])
+                    close_position(tk, q[0] if q else 0.0, "VWAP_LOST", now, positions, meta)
             if sig == 0:
                 continue
-            log(f"{tk}: {'BULLISH' if sig == 1 else 'BEARISH'} cross on {bar_t:%H:%M} bar @ ${spot:.2f}")
+            log(f"{tk}: {'BULLISH' if sig == 1 else 'BEARISH'} {SIGNAL_MODE} signal on {bar_t:%H:%M} bar @ ${spot:.2f}")
 
             # opposite cross closes an open position on the other side
             if tk in positions and (positions[tk]["right"] == "C") != (sig == 1):
@@ -473,6 +527,8 @@ def run_cycle(data, now=None):
                 log(f"{tk}: daily trade cap reached - skipped")
             elif day["pnl"] <= -DAILY_LOSS_LIMIT:
                 log("daily loss limit hit - no new trades")
+            elif day.get("cooldown", {}).get(tk) and now < datetime.fromisoformat(day["cooldown"][tk]):
+                log(f"{tk}: cooling off after a stop until {day['cooldown'][tk][11:16]} - skipped")
             else:
                 open_position(data, tk, sig, spot, now, positions, meta)
 

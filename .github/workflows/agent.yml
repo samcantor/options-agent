@@ -21,6 +21,8 @@ jobs:
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main          # always the latest state, not the commit the run was queued on
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -41,7 +43,7 @@ jobs:
           git config user.name "options-agent"
           git config user.email "options-agent@users.noreply.github.com"
           git add state/
-          git diff --cached --quiet || (git commit -m "agent state $(date -u +%FT%TZ)" && git pull --rebase && git push)
+          git diff --cached --quiet || (git commit -m "agent state $(date -u +%FT%TZ)" && git pull --rebase -X theirs && git push)
       - name: Start the next run if the market is still open
         if: always()
         env:
