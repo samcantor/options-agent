@@ -6,13 +6,13 @@ Runs in the cloud on GitHub Actions and checks every minute during US market hou
 | | |
 |---|---|
 | Tickers | SPY, MU, TSLA, SPCX (SpaceX) |
-| Bullish signal | 9 EMA crosses above session VWAP (5-min bars) → **buy calls** |
-| Bearish signal | 9 EMA crosses below VWAP → **buy puts** |
+| Bullish signal | Confirmed trend: 9 EMA stays above VWAP by ≥0.05% for 2 closed 5-min bars, price above VWAP, EMA rising, volume ≥1.2× average → **buy calls** |
+| Bearish signal | The mirror image → **buy puts** |
 | Size | $2,500 per trade (contracts = $2,500 ÷ ask × 100, rounded down) |
 | Contract | SPY: same-day expiry, ~0.30 delta. MU/TSLA/SPCX: nearest expiry ≥1 day out, ~0.40 delta. Skips illiquid strikes (spread >15%, OI <50) |
 | Fills | buy at ask, sell at bid |
-| Exits | −30% premium stop · +60% target · opposite cross (flips to the other side) · flat by 15:45 ET |
-| Guards | no entries in first 15 min or after 15:30 ET · max 4 trades per ticker per day · stops opening trades after −$2,500 on the day |
+| Exits | Main exit: 9 EMA crosses back through VWAP on a closed bar · −50% disaster stop · +100% target · stop moves to entry once up 30% · flat by 15:45 ET |
+| Guards | 30-min cooldown on a ticker after a losing exit · no entries in first 15 min or after 15:30 ET · max 4 trades per ticker per day · stops opening trades after −$2,500 on the day |
 | Alerts | WhatsApp message on every buy, sell and end-of-day summary |
 
 All settings are at the top of `agent.py`.

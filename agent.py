@@ -42,8 +42,8 @@ TICKERS = {
     "SPCX": {"min_dte": 1, "target_delta": 0.40},   # SpaceX
 }
 DOLLARS_PER_TRADE = 2500
-STOP_PCT = 0.40            # hard stop: exit if option loses 40% of premium
-TARGET_PCT = 0.60          # exit if option gains 60%
+STOP_PCT = 0.50            # disaster stop only: exit if option loses 50% of premium
+TARGET_PCT = 1.00          # take profit if option doubles
 BREAKEVEN_AT = 0.30        # once up 30%, the stop moves up to the entry price
 
 # Signal rules ("confirmed trend" mode, set 30 Nov 2026 after day 1 whipsaws).
@@ -54,7 +54,8 @@ MIN_GAP_PCT = 0.0005       # ...and be at least 0.05% of price beyond VWAP (no h
 SLOPE_BARS = 3             # EMA9 must be rising (calls) / falling (puts) over the last 3 bars
 VOL_MULT = 1.2             # volume of the confirming bars >= 1.2x the 20-bar average
 COOLDOWN_MIN = 30          # after a stop-out, no new trade on that ticker for 30 minutes
-VWAP_EXIT = True           # exit when a 5-min bar CLOSES back on the wrong side of VWAP
+VWAP_EXIT = False          # exit when a 5-min bar CLOSES back on the wrong side of VWAP (tested: exits too early)
+FLIP_EXIT = True           # main exit: hold until EMA9 crosses back through VWAP on a closed 5-min bar
 SKIP_OPEN_MIN = 15         # ignore crosses in the first 15 minutes
 LAST_ENTRY = dtime(15, 30)
 FLAT_BY = dtime(15, 45)
@@ -399,7 +400,7 @@ def open_position(data, ticker, direction, spot, now, positions, meta):
 def close_position(ticker, bid, reason, now, positions, meta):
     p = positions.pop(ticker)
     pnl = (bid - p["entry"]) * 100 * p["qty"]
-    if reason in ("STOP", "VWAP_LOST") and pnl < 0:
+    if reason in ("STOP", "VWAP_LOST", "TREND_END") and pnl < 0:
         d = meta.setdefault(str(now.date()), {"trades": {}, "pnl": 0.0})
         d.setdefault("cooldown", {})[ticker] = (now + timedelta(minutes=COOLDOWN_MIN)).isoformat()
     ret = (bid / p["entry"] - 1) * 100
@@ -503,12 +504,17 @@ def run_cycle(data, now=None):
                 continue
             meta[seen_key] = str(bar_t)
             # structure exit: a closed bar back on the wrong side of VWAP
-            if VWAP_EXIT and tk in positions:
+            if tk in positions:
                 last = completed_today(df, now).iloc[-1]
                 is_call = positions[tk]["right"] == "C"
-                if (is_call and last.close < last.vwap) or (not is_call and last.close > last.vwap):
+                reason = None
+                if VWAP_EXIT and ((is_call and last.close < last.vwap) or (not is_call and last.close > last.vwap)):
+                    reason = "VWAP_LOST"
+                if FLIP_EXIT and ((is_call and last.ema9 < last.vwap) or (not is_call and last.ema9 > last.vwap)):
+                    reason = "TREND_END"
+                if reason:
                     q = data.quote(tk, positions[tk]["expiry"], positions[tk]["right"], positions[tk]["symbol"])
-                    close_position(tk, q[0] if q else 0.0, "VWAP_LOST", now, positions, meta)
+                    close_position(tk, q[0] if q else 0.0, reason, now, positions, meta)
             if sig == 0:
                 continue
             log(f"{tk}: {'BULLISH' if sig == 1 else 'BEARISH'} {SIGNAL_MODE} signal on {bar_t:%H:%M} bar @ ${spot:.2f}")
