@@ -57,9 +57,10 @@ def main():
     for tk in agent.TICKERS:
         df = agent.indicators(bars(data, tk, DAYS))
         days = df.day.nunique()
-        for mode, ex in (("cross", "flip"), ("confirmed", "vwap_close"), ("confirmed", "flip")):
+        for mode, ex, n in (("cross", "flip", 0), ("confirmed", "flip", 1), ("confirmed", "flip", 2)):
+            agent.CONFIRM_BARS = n or agent.CONFIRM_BARS
             tr = simulate(df, mode, ex)
-            label = f"{mode}/{ex}"
+            label = f"{mode}{n or ''}/{ex}"
             if tr.empty:
                 rows.append([tk, label, 0, 0, None, None, None, None, None]); continue
             w, l = tr[tr.ret > 0], tr[tr.ret <= 0]
