@@ -592,8 +592,8 @@ if __name__ == "__main__":
         # exit 0 if another run should be started (market still open today), else 1
         now = datetime.now(NY)
         sess = data.session(now.date()) if hasattr(data, "session") else (dtime(9, 30), dtime(16, 0))
-        ok = (now.weekday() < 5 and sess is not None
-              and now.time() < (datetime.combine(now.date(), sess[1]) - timedelta(minutes=3)).time())
+        ok = (now.weekday() < 5 and sess is not None and not meta_session_over()
+              and now.time() < (datetime.combine(now.date(), sess[1]) - timedelta(minutes=16)).time())
         log(f"continue: {ok}")
         sys.exit(0 if ok else 1)
     if "--loop" in sys.argv:
