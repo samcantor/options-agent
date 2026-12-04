@@ -1,1 +1,16 @@
-{}
+{
+  "TSLA": {
+    "symbol": "TSLA261207P00407500",
+    "expiry": "2026-12-07",
+    "strike": 407.5,
+    "bid": 3.2,
+    "ask": 3.37,
+    "delta": 0.37,
+    "right": "P",
+    "qty": 7,
+    "entry": 3.37,
+    "entry_time": "2026-12-04T14:30:56.684081-05:00",
+    "spot_at_entry": 411.58,
+    "breakeven": true
+  }
+}
