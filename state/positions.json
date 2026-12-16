@@ -1,1 +1,28 @@
-{}
+{
+  "MU": {
+    "symbol": "MU261218C00825000",
+    "expiry": "2026-12-18",
+    "strike": 825.0,
+    "bid": 22.3,
+    "ask": 22.6,
+    "delta": 0.4,
+    "right": "C",
+    "qty": 1,
+    "entry": 22.6,
+    "entry_time": "2026-12-16T13:50:40.912127-05:00",
+    "spot_at_entry": 797.885
+  },
+  "TSLA": {
+    "symbol": "TSLA261218C00372500",
+    "expiry": "2026-12-18",
+    "strike": 372.5,
+    "bid": 4.55,
+    "ask": 4.7,
+    "delta": 0.4,
+    "right": "C",
+    "qty": 5,
+    "entry": 4.7,
+    "entry_time": "2026-12-16T13:55:40.912714-05:00",
+    "spot_at_entry": 367.42
+  }
+}
