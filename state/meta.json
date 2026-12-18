@@ -7,10 +7,10 @@
     "hello_sent": true,
     "summary_sent": true
   },
-  "last_bar_SPY": "2026-12-18 15:10:00-05:00",
-  "last_bar_MU": "2026-12-18 15:10:00-05:00",
-  "last_bar_TSLA": "2026-12-18 15:10:00-05:00",
-  "last_bar_SPCX": "2026-12-18 15:10:00-05:00",
+  "last_bar_SPY": "2026-12-18 15:35:00-05:00",
+  "last_bar_MU": "2026-12-18 15:35:00-05:00",
+  "last_bar_TSLA": "2026-12-18 15:35:00-05:00",
+  "last_bar_SPCX": "2026-12-18 15:35:00-05:00",
   "2026-12-01": {
     "trades": {
       "SPCX": 1
@@ -81,6 +81,7 @@
   "2026-12-18": {
     "trades": {},
     "pnl": 0.0,
-    "hello_sent": true
+    "hello_sent": true,
+    "summary_sent": true
   }
 }
