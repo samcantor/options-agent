@@ -3,17 +3,6 @@
   "last_bar_MU": "2026-12-23 15:35:00-05:00",
   "last_bar_TSLA": "2026-12-23 15:35:00-05:00",
   "last_bar_SPCX": "2026-12-23 15:35:00-05:00",
-  "2026-12-01": {
-    "trades": {
-      "SPCX": 1
-    },
-    "pnl": -850.0,
-    "hello_sent": true,
-    "cooldown": {
-      "SPCX": "2026-12-01T11:20:00.113110-05:00"
-    },
-    "summary_sent": true
-  },
   "2026-12-02": {
     "trades": {
       "MU": 2
@@ -83,6 +72,12 @@
     "summary_sent": true
   },
   "2026-12-23": {
+    "trades": {},
+    "pnl": 0.0,
+    "hello_sent": true,
+    "summary_sent": true
+  },
+  "2026-12-29": {
     "trades": {},
     "pnl": 0.0,
     "hello_sent": true,
